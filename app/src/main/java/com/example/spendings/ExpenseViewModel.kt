@@ -1,13 +1,19 @@
 package com.example.spendings
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import androidx.lifecycle.viewModelScope
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 data class ExpenseUiState(
-    val expenses: List<Expense> = emptyList()
+    val expenses: List<Expense> = emptyList(),
+    val isLoading: Boolean = false,
+    val loadMessage: String? = null
 ) {
     val total: Int
         get() = expenses.sumOf { it.amount }
@@ -15,7 +21,7 @@ data class ExpenseUiState(
 
 class ExpenseViewModel : ViewModel() {
 
-    private val _uiState = MutableStateFlow(
+    var uiState by mutableStateOf(
         ExpenseUiState(
             expenses = listOf(
                 Expense(1L, "Кофе", 150),
@@ -24,32 +30,54 @@ class ExpenseViewModel : ViewModel() {
             )
         )
     )
-
-    val uiState: StateFlow<ExpenseUiState> = _uiState.asStateFlow()
+        private set
 
     private var nextId = 4L
+    private var loadJob: Job? = null
 
     fun addExpense(title: String, amount: Int) {
         val trimmedTitle = title.trim()
         if (trimmedTitle.isEmpty() || amount <= 0) return
-
-        _uiState.update { state ->
-            state.copy(
-                expenses = state.expenses + Expense(
-                    id = nextId,
-                    title = trimmedTitle,
-                    amount = amount
-                )
-            )
-        }
-        nextId += 1
+        uiState = uiState.copy(
+            expenses = uiState.expenses + Expense(nextId++, trimmedTitle, amount)
+        )
     }
 
     fun deleteExpense(id: Long) {
-        _uiState.update { state ->
-            state.copy(
-                expenses = state.expenses.filterNot { it.id == id }
-            )
+        uiState = uiState.copy(
+            expenses = uiState.expenses.filterNot { it.id == id }
+        )
+    }
+
+    fun loadExpenses(fail: Boolean = false) {
+        if (loadJob?.isCompleted == false) return
+        loadJob = viewModelScope.launch {
+            uiState = uiState.copy(isLoading = true, loadMessage = null)
+            try {
+                val rows = loadDemo(fail)
+                val added = rows.map { (title, amount) ->
+                    Expense(nextId++, title, amount)
+                }
+                uiState = uiState.copy(
+                    expenses = uiState.expenses + added,
+                    loadMessage = "Загружено ${added.size} записей"
+                )
+            } catch (e: CancellationException) {
+                uiState = uiState.copy(loadMessage = "Отменено")
+                throw e
+            } catch (e: IOException) {
+                uiState = uiState.copy(loadMessage = "Ошибка загрузки")
+            } finally {
+                uiState = uiState.copy(isLoading = false)
+            }
         }
+    }
+
+    fun cancelLoad() {
+        loadJob?.cancel()
+    }
+
+    fun clearLoadMessage() {
+        uiState = uiState.copy(loadMessage = null)
     }
 }

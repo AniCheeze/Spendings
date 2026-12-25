@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -75,7 +76,11 @@ fun ExpenseScreen(
     onAdd: (String, Int) -> Unit,
     onDelete: (Long) -> Unit,
     onDetails: (Long) -> Unit,
-    onStatistics: () -> Unit
+    onStatistics: () -> Unit,
+    onLoad: () -> Unit,
+    onFail: () -> Unit,
+    onCancel: () -> Unit,
+    onClearMessage: () -> Unit
 ) {
     var titleInput by remember { mutableStateOf("") }
     var amountInput by remember { mutableStateOf("") }
@@ -172,6 +177,57 @@ fun ExpenseScreen(
 
         Spacer(Modifier.height(8.dp))
 
+        // === Блок загрузки ===
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = onLoad,
+                enabled = !state.isLoading,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Загрузить")
+            }
+            Button(
+                onClick = onFail,
+                enabled = !state.isLoading,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Проверить ошибку")
+            }
+        }
+
+        if (state.isLoading) {
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onCancel,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Отмена")
+            }
+        }
+
+        state.loadMessage?.let { message ->
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = message,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onClearMessage) {
+                    Text("Очистить")
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
         Button(
             onClick = onStatistics,
             modifier = Modifier.fillMaxWidth()
@@ -181,6 +237,7 @@ fun ExpenseScreen(
 
         Spacer(Modifier.height(8.dp))
 
+        // === Список ===
         Box(modifier = Modifier.weight(1f)) {
             when (displayMode) {
                 DisplayMode.LIST -> LazyColumn(
@@ -267,16 +324,12 @@ fun ExpenseCard(
                 TextButton(
                     onClick = onDetails,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Подробнее")
-                }
+                ) { Text("Подробнее") }
 
                 TextButton(
                     onClick = onDelete,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Удалить")
-                }
+                ) { Text("Удалить") }
             }
         }
     }

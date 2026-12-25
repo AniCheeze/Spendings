@@ -1,8 +1,6 @@
 package com.example.spendings
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -13,7 +11,6 @@ import androidx.navigation.navArgument
 @Composable
 fun AppNavigation() {
     val vm: ExpenseViewModel = viewModel()
-    val state by vm.uiState.collectAsState()
     val navController = rememberNavController()
 
     NavHost(
@@ -22,36 +19,31 @@ fun AppNavigation() {
     ) {
         composable("home") {
             ExpenseScreen(
-                state = state,
+                state = vm.uiState,
                 onAdd = vm::addExpense,
                 onDelete = vm::deleteExpense,
-                onDetails = { id ->
-                    navController.navigate("details/$id")
-                },
-                onStatistics = {
-                    navController.navigate("statistics")
-                }
+                onDetails = { id -> navController.navigate("details/$id") },
+                onStatistics = { navController.navigate("statistics") },
+                onLoad = { vm.loadExpenses(false) },
+                onFail = { vm.loadExpenses(true) },
+                onCancel = vm::cancelLoad,
+                onClearMessage = vm::clearLoadMessage
             )
         }
 
         composable("statistics") {
             StatisticsScreen(
-                state = state,
+                state = vm.uiState,
                 onBack = { navController.popBackStack() }
             )
         }
 
         composable(
             route = "details/{id}",
-            arguments = listOf(
-                navArgument("id") {
-                    type = NavType.LongType
-                }
-            )
+            arguments = listOf(navArgument("id") { type = NavType.LongType })
         ) { entry ->
             val id = entry.arguments?.getLong("id")
-            val expense = state.expenses.find { it.id == id }
-
+            val expense = vm.uiState.expenses.find { it.id == id }
             DetailsScreen(
                 expense = expense,
                 onBack = { navController.popBackStack() },
