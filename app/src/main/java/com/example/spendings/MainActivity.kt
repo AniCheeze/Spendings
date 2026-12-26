@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.spendings.ui.theme.SpendingsTheme
 
 data class Expense(
@@ -72,37 +73,52 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExpenseScreen(
-    state: ExpenseUiState,
-    onAdd: (String, Int) -> Unit,
-    onDelete: (Long) -> Unit,
+    vm: ExpenseViewModel,
     onDetails: (Long) -> Unit,
-    onStatistics: () -> Unit,
-    onLoad: () -> Unit,
-    onFail: () -> Unit,
-    onCancel: () -> Unit,
-    onClearMessage: () -> Unit
+    onStatistics: () -> Unit
 ) {
+    val state by vm.uiState.collectAsStateWithLifecycle()
+
     var titleInput by remember { mutableStateOf("") }
     var amountInput by remember { mutableStateOf("") }
-    var query by remember { mutableStateOf("") }
-    var ascending by remember { mutableStateOf(true) }
     var displayMode by remember { mutableStateOf(DisplayMode.LIST) }
 
-    val visible: List<Expense> = state.expenses
-        .filter { it.title.contains(query, ignoreCase = true) }
-        .let {
-            if (ascending) it.sortedBy { e -> e.amount }
-            else it.sortedByDescending { e -> e.amount }
-        }
+    // filter + sort НЕ меняют state.expenses — исходный список остаётся нетронутым
+    val visible: List<Expense> = remember(
+        state.expenses, state.searchQuery, state.sortOrder
+    ) {
+        state.expenses
+            .filter { e ->
+                state.searchQuery.isBlank() ||
+                        e.title.contains(state.searchQuery, ignoreCase = true)
+            }
+            .let { list ->
+                when (state.sortOrder) {
+                    SortOrder.AMOUNT_ASC  -> list.sortedBy { it.amount }
+                    SortOrder.AMOUNT_DESC -> list.sortedByDescending { it.amount }
+                    SortOrder.TITLE_ASC   -> list.sortedBy { it.title }
+                    SortOrder.DATE_ADDED  -> list.sortedBy { it.id }
+                }
+            }
+    }
+
+    val foundCount = visible.size
+    val foundSum = visible.sumOf { it.amount }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp)
     ) {
+        // Счётчики: пересчитываются при любом изменении searchQuery/expenses
         Text(
-            text = "Всего: ${state.total} руб.",
-            style = MaterialTheme.typography.titleLarge
+            text = "Найдено: $foundCount из ${state.expenses.size}, " +
+                    "сумма: $foundSum руб.",
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(
+            text = "Всего по всем расходам: ${state.total} руб.",
+            style = MaterialTheme.typography.bodyMedium
         )
 
         Spacer(Modifier.height(8.dp))
@@ -132,21 +148,20 @@ fun ExpenseScreen(
                 val title = titleInput.trim()
                 val amount = amountInput.trim().toIntOrNull()
                 if (title.isNotEmpty() && amount != null && amount > 0) {
-                    onAdd(title, amount)
+                    vm.addExpense(title, amount)
                     titleInput = ""
                     amountInput = ""
                 }
             },
             modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Добавить")
-        }
+        ) { Text("Добавить") }
 
         Spacer(Modifier.height(8.dp))
 
+        // Поле поиска: значение живёт в state.searchQuery (переживает поворот)
         OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
+            value = state.searchQuery,
+            onValueChange = vm::updateSearchQuery,
             label = { Text("Поиск по названию") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
@@ -154,16 +169,24 @@ fun ExpenseScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Button(onClick = { ascending = !ascending }) {
-                Text(if (ascending) "По сумме ↑" else "По сумме ↓")
+        // Управление сортировкой
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SortOrder.values().forEach { order ->
+                FilterChip(
+                    selected = state.sortOrder == order,
+                    onClick = { vm.updateSortOrder(order) },
+                    label = { Text(order.label()) }
+                )
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
+
+        TextButton(onClick = vm::resetSearchAndSort) {
+            Text("Сбросить поиск и сортировку")
+        }
+
+        Spacer(Modifier.height(4.dp))
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DisplayMode.values().forEach { mode ->
@@ -177,25 +200,22 @@ fun ExpenseScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        // === Блок загрузки ===
+        // Загрузка
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(
-                onClick = onLoad,
+                onClick = { vm.loadExpenses(false) },
                 enabled = !state.isLoading,
                 modifier = Modifier.weight(1f)
-            ) {
-                Text("Загрузить")
-            }
+            ) { Text("Загрузить") }
+
             Button(
-                onClick = onFail,
+                onClick = { vm.loadExpenses(true) },
                 enabled = !state.isLoading,
                 modifier = Modifier.weight(1f)
-            ) {
-                Text("Проверить ошибку")
-            }
+            ) { Text("Проверить ошибку") }
         }
 
         if (state.isLoading) {
@@ -203,11 +223,9 @@ fun ExpenseScreen(
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             Button(
-                onClick = onCancel,
+                onClick = vm::cancelLoad,
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Отмена")
-            }
+            ) { Text("Отмена") }
         }
 
         state.loadMessage?.let { message ->
@@ -216,13 +234,8 @@ fun ExpenseScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = message,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = onClearMessage) {
-                    Text("Очистить")
-                }
+                Text(message, modifier = Modifier.weight(1f))
+                TextButton(onClick = vm::clearLoadMessage) { Text("Очистить") }
             }
         }
 
@@ -231,15 +244,21 @@ fun ExpenseScreen(
         Button(
             onClick = onStatistics,
             modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Статистика")
-        }
+        ) { Text("Статистика") }
 
         Spacer(Modifier.height(8.dp))
 
-        // === Список ===
+        // Список / пустое состояние
         Box(modifier = Modifier.weight(1f)) {
-            when (displayMode) {
+            if (visible.isEmpty()) {
+                Text(
+                    text = "Расходы не найдены",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(16.dp)
+                )
+            } else when (displayMode) {
                 DisplayMode.LIST -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(vertical = 8.dp),
@@ -249,7 +268,7 @@ fun ExpenseScreen(
                         ExpenseCard(
                             expense = e,
                             onDetails = { onDetails(e.id) },
-                            onDelete = { onDelete(e.id) }
+                            onDelete = { vm.deleteExpense(e.id) }
                         )
                     }
                 }
@@ -264,7 +283,7 @@ fun ExpenseScreen(
                             expense = e,
                             modifier = Modifier.width(180.dp),
                             onDetails = { onDetails(e.id) },
-                            onDelete = { onDelete(e.id) }
+                            onDelete = { vm.deleteExpense(e.id) }
                         )
                     }
                 }
@@ -280,7 +299,7 @@ fun ExpenseScreen(
                         ExpenseCard(
                             expense = e,
                             onDetails = { onDetails(e.id) },
-                            onDelete = { onDelete(e.id) }
+                            onDelete = { vm.deleteExpense(e.id) }
                         )
                     }
                 }
@@ -296,7 +315,7 @@ fun ExpenseScreen(
                         ExpenseCard(
                             expense = e,
                             onDetails = { onDetails(e.id) },
-                            onDelete = { onDelete(e.id) }
+                            onDelete = { vm.deleteExpense(e.id) }
                         )
                     }
                 }

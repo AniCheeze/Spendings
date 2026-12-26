@@ -19,13 +19,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun DetailsScreen(
-    expense: Expense?,
-    onBack: () -> Unit,
-    onDelete: () -> Unit = {}
+    vm: ExpenseViewModel,
+    expenseId: Long?,
+    onBack: () -> Unit
 ) {
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    val expense = state.expenses.find { it.id == expenseId }
+
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -70,33 +74,26 @@ fun DetailsScreen(
             Button(
                 onClick = { showDeleteDialog = true },
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Удалить расход")
-            }
+            ) { Text("Удалить расход") }
 
             if (showDeleteDialog) {
                 AlertDialog(
                     onDismissRequest = { showDeleteDialog = false },
                     title = { Text("Удалить расход?") },
-                    text = {
-                        Text("Расход «${expense.title}» будет удалён без возможности восстановления.")
-                    },
+                    text = { Text("Расход «${expense.title}» будет удалён.") },
                     confirmButton = {
                         TextButton(
                             onClick = {
                                 showDeleteDialog = false
-                                onDelete()
+                                vm.deleteExpense(expense.id)
+                                onBack()
                             }
-                        ) {
-                            Text("Удалить")
-                        }
+                        ) { Text("Удалить") }
                     },
                     dismissButton = {
                         TextButton(
                             onClick = { showDeleteDialog = false }
-                        ) {
-                            Text("Отмена")
-                        }
+                        ) { Text("Отмена") }
                     }
                 )
             }
@@ -105,8 +102,6 @@ fun DetailsScreen(
         Button(
             onClick = onBack,
             modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Назад")
-        }
+        ) { Text("Назад") }
     }
 }

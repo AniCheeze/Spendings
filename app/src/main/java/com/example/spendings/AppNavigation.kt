@@ -19,21 +19,15 @@ fun AppNavigation() {
     ) {
         composable("home") {
             ExpenseScreen(
-                state = vm.uiState,
-                onAdd = vm::addExpense,
-                onDelete = vm::deleteExpense,
+                vm = vm,
                 onDetails = { id -> navController.navigate("details/$id") },
-                onStatistics = { navController.navigate("statistics") },
-                onLoad = { vm.loadExpenses(false) },
-                onFail = { vm.loadExpenses(true) },
-                onCancel = vm::cancelLoad,
-                onClearMessage = vm::clearLoadMessage
+                onStatistics = { navController.navigate("statistics") }
             )
         }
 
         composable("statistics") {
             StatisticsScreen(
-                state = vm.uiState,
+                vm = vm,
                 onBack = { navController.popBackStack() }
             )
         }
@@ -43,16 +37,10 @@ fun AppNavigation() {
             arguments = listOf(navArgument("id") { type = NavType.LongType })
         ) { entry ->
             val id = entry.arguments?.getLong("id")
-            val expense = vm.uiState.expenses.find { it.id == id }
             DetailsScreen(
-                expense = expense,
-                onBack = { navController.popBackStack() },
-                onDelete = {
-                    expense?.let {
-                        vm.deleteExpense(it.id)
-                        navController.popBackStack()
-                    }
-                }
+                vm = vm,
+                expenseId = id,
+                onBack = { navController.popBackStack() }
             )
         }
     }

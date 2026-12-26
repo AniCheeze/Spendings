@@ -9,19 +9,41 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 data class ExpenseUiState(
     val expenses: List<Expense> = emptyList(),
     val isLoading: Boolean = false,
-    val loadMessage: String? = null
+    val loadMessage: String? = null,
+    val searchQuery: String = "",
+    val sortOrder: SortOrder = SortOrder.DATE_ADDED
 ) {
     val total: Int
         get() = expenses.sumOf { it.amount }
 }
 
+enum class SortOrder {
+    AMOUNT_ASC,     // по возрастанию суммы
+    AMOUNT_DESC,    // по убыванию суммы
+    TITLE_ASC,      // по названию А → Я
+    DATE_ADDED;     // по порядку добавления (по id)
+
+    fun label(): String = when (this) {
+        AMOUNT_ASC  -> "Сумма ↑"
+        AMOUNT_DESC -> "Сумма ↓"
+        TITLE_ASC   -> "А–Я"
+        DATE_ADDED  -> "По порядку"
+    }
+}
+
 class ExpenseViewModel : ViewModel() {
 
-    var uiState by mutableStateOf(
+    private val _uiState = MutableStateFlow(
         ExpenseUiState(
             expenses = listOf(
                 Expense(1L, "Кофе", 150),
@@ -30,7 +52,7 @@ class ExpenseViewModel : ViewModel() {
             )
         )
     )
-        private set
+    val uiState: StateFlow<ExpenseUiState> = _uiState.asStateFlow()
 
     private var nextId = 4L
     private var loadJob: Job? = null
@@ -38,37 +60,56 @@ class ExpenseViewModel : ViewModel() {
     fun addExpense(title: String, amount: Int) {
         val trimmedTitle = title.trim()
         if (trimmedTitle.isEmpty() || amount <= 0) return
-        uiState = uiState.copy(
-            expenses = uiState.expenses + Expense(nextId++, trimmedTitle, amount)
-        )
+        _uiState.update { state ->
+            state.copy(
+                expenses = state.expenses + Expense(nextId++, trimmedTitle, amount)
+            )
+        }
     }
 
     fun deleteExpense(id: Long) {
-        uiState = uiState.copy(
-            expenses = uiState.expenses.filterNot { it.id == id }
-        )
+        _uiState.update { state ->
+            state.copy(expenses = state.expenses.filterNot { it.id == id })
+        }
+    }
+
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun updateSortOrder(order: SortOrder) {
+        _uiState.update { it.copy(sortOrder = order) }
+    }
+
+    // Сброс сразу двух свойств одним update()
+    fun resetSearchAndSort() {
+        _uiState.update {
+            it.copy(searchQuery = "", sortOrder = SortOrder.DATE_ADDED)
+        }
     }
 
     fun loadExpenses(fail: Boolean = false) {
         if (loadJob?.isCompleted == false) return
         loadJob = viewModelScope.launch {
-            uiState = uiState.copy(isLoading = true, loadMessage = null)
+            _uiState.update { it.copy(isLoading = true, loadMessage = null) }
             try {
                 val rows = loadDemo(fail)
                 val added = rows.map { (title, amount) ->
                     Expense(nextId++, title, amount)
                 }
-                uiState = uiState.copy(
-                    expenses = uiState.expenses + added,
-                    loadMessage = "Загружено ${added.size} записей"
-                )
+                _uiState.update { state ->
+                    state.copy(
+                        expenses = state.expenses + added,
+                        loadMessage = "Загружено ${added.size} записей"
+                    )
+                }
             } catch (e: CancellationException) {
-                uiState = uiState.copy(loadMessage = "Отменено")
+                _uiState.update { it.copy(loadMessage = "Отменено") }
                 throw e
             } catch (e: IOException) {
-                uiState = uiState.copy(loadMessage = "Ошибка загрузки")
+                _uiState.update { it.copy(loadMessage = "Ошибка загрузки") }
             } finally {
-                uiState = uiState.copy(isLoading = false)
+                _uiState.update { it.copy(isLoading = false) }
             }
         }
     }
@@ -78,6 +119,6 @@ class ExpenseViewModel : ViewModel() {
     }
 
     fun clearLoadMessage() {
-        uiState = uiState.copy(loadMessage = null)
+        _uiState.update { it.copy(loadMessage = null) }
     }
 }

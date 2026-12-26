@@ -11,14 +11,18 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun StatisticsScreen(
-    state: ExpenseUiState,
+    vm: ExpenseViewModel,
     onBack: () -> Unit
 ) {
+    val state by vm.uiState.collectAsStateWithLifecycle()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -55,19 +59,11 @@ fun StatisticsScreen(
                 ) {
                     Text("Количество расходов: ${state.expenses.size}")
                     Text("Общая сумма: ${state.total} руб.")
-                    Text(
-                        "Максимальный расход: ${
-                            maxAmount?.let { "$it руб." } ?: "Нет расходов"
-                        }"
-                    )
-                    Text(
-                        "Минимальный расход: ${
-                            minAmount?.let { "$it руб." } ?: "Нет расходов"
-                        }"
-                    )
+                    Text("Максимальный расход: ${maxAmount?.let { "$it руб." } ?: "—"}")
+                    Text("Минимальный расход: ${minAmount?.let { "$it руб." } ?: "—"}")
                     Text(
                         "Средняя сумма: ${
-                            if (average.isNaN()) "Нет расходов"
+                            if (average.isNaN()) "—"
                             else "%.2f руб.".format(average)
                         }"
                     )
@@ -78,8 +74,6 @@ fun StatisticsScreen(
         Button(
             onClick = onBack,
             modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Назад")
-        }
+        ) { Text("Назад") }
     }
-}
+}   
